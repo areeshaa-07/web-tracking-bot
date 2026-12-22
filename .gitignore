@@ -1,0 +1,19 @@
+# Database & secrets (API keys ismein hoti hain - NEVER upload)
+*.db
+*.db-shm
+*.db-wal
+.env
+.streamlit/secrets.toml
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
