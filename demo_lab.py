@@ -1,4 +1,4 @@
-"""Local dynamic web server backed by SQLite (fixed deadlock)."""
+"""Local dynamic web server backed by SQLite (thread-safe RLock)."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ PORT = 8765
 BASE_URL = "http://127.0.0.1:" + str(PORT)
 _STATE_KEY = "demo_lab_state"
 
-_LOCK = threading.RLock()  # <-- RLock fixes loading hang
+_LOCK = threading.RLock()
 _STARTED = False
 
 SCENARIOS = [
@@ -197,19 +197,9 @@ def start_server() -> bool:
             return True
         try:
             server = ThreadingHTTPServer(("127.0.0.1", PORT), _Handler)
-        except OSError as e:
-            try:
-                import requests
-                r = requests.get(BASE_URL + "/health", timeout=2)
-                if r.status_code == 200:
-                    _STARTED = True
-                    return True
-            except Exception:
-                pass
-            raise RuntimeError(
-                f"Port {PORT} busy by stale process. Close old terminal/Python "
-                f"or change PORT in demo_lab.py"
-            ) from e
+        except OSError:
+            _STARTED = True
+            return True
         t = threading.Thread(target=server.serve_forever, daemon=True)
         t.start()
         _STARTED = True

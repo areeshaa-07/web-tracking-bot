@@ -1,4 +1,4 @@
-"""Sense-Think-Act cognitive trace + Software Agent Actions (No hardware sim)."""
+"""Sense-Think-Act cognitive trace + Software Agent Actions."""
 
 from __future__ import annotations
 
@@ -7,10 +7,9 @@ import db
 import monitor
 import price_checker
 
-# Pure software agent execution state
 AGENT_STATE = {
-    "status": "IDLE",          # IDLE / ACTIVE / ERROR
-    "last_action": "None",     # e.g. "Alert Dispatched", "Diff Stored"
+    "status": "IDLE",
+    "last_action": "None",
     "last_event": "",
 }
 
@@ -31,7 +30,6 @@ def run_agent_step(watcher_id: int, use_playwright: bool = False,
 
     _trace(watcher_id, "SENSE", "HTTP fetch for " + str(w["url"]))
 
-    # ---------------- PRODUCT WATCHER ----------------
     if w["kind"] == "product":
         res = price_checker.check_price(watcher_id, use_playwright=use_playwright)
         if not res.get("ok"):
@@ -51,21 +49,24 @@ def run_agent_step(watcher_id: int, use_playwright: bool = False,
 
         verdict = res["verdict"]
         if verdict == "Overpriced":
-            alerts.dispatch(
+            alerts.notify(
                 watcher_id, "price_verdict",
                 f"Overpriced: {w['name']} — {res['currency'] or ''} {res['price']:.2f} "
                 f"(Ref {res['reference']:.2f}, Delta {res['delta_pct']:+.1f}%)",
+                extra_note=f"Product watcher '{w['name']}' became Overpriced at "
+                           f"{res['currency'] or ''} {res['price']:.2f}.",
             )
             AGENT_STATE.update({
                 "status": "ACTIVE",
                 "last_action": "Alert Dispatched (Overpriced)",
-                "last_event": f"{w['name']}: Overpriced detected -> alert sent & price stored",
+                "last_event": f"{w['name']}: Overpriced -> alert sent & price stored",
             })
             _trace(watcher_id, "ACT", "Overpriced -> alert dispatched & record stored.")
         elif verdict == "Slightly High":
-            alerts.dispatch(
+            alerts.notify(
                 watcher_id, "price_verdict",
                 f"Slightly High: {w['name']} — {res['currency'] or ''} {res['price']:.2f}",
+                extra_note=f"Product watcher '{w['name']}' price is Slightly High.",
             )
             AGENT_STATE.update({
                 "status": "ACTIVE",
@@ -83,7 +84,6 @@ def run_agent_step(watcher_id: int, use_playwright: bool = False,
 
         return res
 
-    # ---------------- NOTICE WATCHER ----------------
     res = monitor.check_watcher(
         watcher_id, use_playwright=use_playwright,
         similarity_threshold=similarity_threshold,
@@ -103,9 +103,10 @@ def run_agent_step(watcher_id: int, use_playwright: bool = False,
     )
 
     if res.get("changed"):
-        alerts.dispatch(
+        alerts.notify(
             watcher_id, "notice_change",
             f"Change detected in '{w['name']}' (similarity {res['similarity']:.1f}%). URL: {w['url']}",
+            extra_note=f"Notice '{w['name']}' changed (similarity {res['similarity']:.1f}%).",
         )
         AGENT_STATE.update({
             "status": "ACTIVE",

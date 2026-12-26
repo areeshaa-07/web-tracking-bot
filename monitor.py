@@ -41,7 +41,7 @@ def fetch_html(url: str, timeout: int = 15, use_playwright: bool = False) -> str
     try:
         session = requests.Session()
         if "127.0.0.1" in url or "localhost" in url:
-            session.trust_env = False  # bypass proxy/VPN for local demo server
+            session.trust_env = False
         r = session.get(url, headers=DEFAULT_HEADERS, timeout=timeout)
         r.raise_for_status()
         return r.text
@@ -53,6 +53,7 @@ def fetch_html(url: str, timeout: int = 15, use_playwright: bool = False) -> str
         except Exception:
             pass
         raise RuntimeError(f"Fetch failed for {url}: {first_err}") from first_err
+
 
 def extract_clean_text(html: str) -> str:
     soup = BeautifulSoup(html, "html.parser")

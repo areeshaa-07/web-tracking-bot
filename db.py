@@ -1,4 +1,4 @@
-"""SQLite persistence layer for Web Tracking Bot (Complete)."""
+"""SQLite persistence layer for Web Tracking Bot (Final Synced)."""
 
 from __future__ import annotations
 
@@ -137,10 +137,7 @@ def init_db(db_path: Optional[str] = None) -> None:
         _migrate(conn)
 
 
-# ---------------------------------------------------------------------------
 # Settings
-# ---------------------------------------------------------------------------
-
 def get_setting(key: str, default: Any = None) -> Any:
     with db_session() as conn:
         row = conn.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
@@ -164,16 +161,19 @@ def set_setting(key: str, value: Any) -> None:
         )
 
 
-# ---------------------------------------------------------------------------
 # Watchers
-# ---------------------------------------------------------------------------
-
 def add_watcher(name: str, url: str, kind: str = "notice", keywords: str = "") -> int:
+    url = url.strip()
     with db_session() as conn:
+        existing = conn.execute(
+            "SELECT id FROM watchers WHERE url = ?", (url,)
+        ).fetchone()
+        if existing:
+            return existing["id"]
         cur = conn.execute(
             """INSERT INTO watchers (name, url, kind, keywords, active, created_at, last_status)
                VALUES (?, ?, ?, ?, 1, ?, 'never')""",
-            (name.strip(), url.strip(), kind, keywords.strip(), now_iso()),
+            (name.strip(), url, kind, keywords.strip(), now_iso()),
         )
         return cur.lastrowid
 
@@ -217,10 +217,24 @@ def update_watcher_status(watcher_id: int, status: str, last_hash: Optional[str]
             )
 
 
-# ---------------------------------------------------------------------------
-# Snapshots
-# ---------------------------------------------------------------------------
+def update_watcher(watcher_id: int, name: str, url: str, kind: str,
+                   keywords: str = "", reset_history: bool = False) -> None:
+    with db_session() as conn:
+        conn.execute(
+            """UPDATE watchers
+               SET name=?, url=?, kind=?, keywords=?,
+                   last_status='never', last_checked=NULL, last_hash=NULL
+               WHERE id=?""",
+            (name.strip(), url.strip(), kind, keywords.strip(), watcher_id),
+        )
+        if reset_history:
+            conn.execute("DELETE FROM snapshots WHERE watcher_id=?", (watcher_id,))
+            conn.execute("DELETE FROM change_logs WHERE watcher_id=?", (watcher_id,))
+            conn.execute("DELETE FROM price_history WHERE watcher_id=?", (watcher_id,))
+            conn.execute("DELETE FROM agent_traces WHERE watcher_id=?", (watcher_id,))
 
+
+# Snapshots
 def save_snapshot(watcher_id: int, text_hash: str, content: str, scope: str = "full") -> int:
     with db_session() as conn:
         cur = conn.execute(
@@ -240,14 +254,13 @@ def get_latest_snapshot(watcher_id: int) -> Optional[dict[str, Any]]:
         return dict(row) if row else None
 
 
-# ---------------------------------------------------------------------------
 # Change logs
-# ---------------------------------------------------------------------------
-
-def add_change_log(watcher_id: int, old_hash: str, new_hash: str, similarity: float, diff_text: str) -> int:
+def add_change_log(watcher_id: int, old_hash: str, new_hash: str,
+                   similarity: float, diff_text: str) -> int:
     with db_session() as conn:
         cur = conn.execute(
-            """INSERT INTO change_logs (watcher_id, old_hash, new_hash, similarity, diff_text, created_at)
+            """INSERT INTO change_logs
+               (watcher_id, old_hash, new_hash, similarity, diff_text, created_at)
                VALUES (?, ?, ?, ?, ?, ?)""",
             (watcher_id, old_hash, new_hash, similarity, diff_text, now_iso()),
         )
@@ -257,7 +270,9 @@ def add_change_log(watcher_id: int, old_hash: str, new_hash: str, similarity: fl
 def list_change_logs(watcher_id: Optional[int] = None, limit: int = 50) -> list[dict[str, Any]]:
     with db_session() as conn:
         if watcher_id is None:
-            rows = conn.execute("SELECT * FROM change_logs ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+            rows = conn.execute(
+                "SELECT * FROM change_logs ORDER BY id DESC LIMIT ?", (limit,)
+            ).fetchall()
         else:
             rows = conn.execute(
                 "SELECT * FROM change_logs WHERE watcher_id=? ORDER BY id DESC LIMIT ?",
@@ -272,15 +287,13 @@ def get_change_log(log_id: int) -> Optional[dict[str, Any]]:
         return dict(row) if row else None
 
 
-# ---------------------------------------------------------------------------
 # Price history
-# ---------------------------------------------------------------------------
-
 def add_price_record(watcher_id: int, title: Optional[str], price: float,
                      currency: Optional[str], source: str) -> int:
     with db_session() as conn:
         cur = conn.execute(
-            """INSERT INTO price_history (watcher_id, title, price, currency, source, recorded_at)
+            """INSERT INTO price_history
+               (watcher_id, title, price, currency, source, recorded_at)
                VALUES (?, ?, ?, ?, ?, ?)""",
             (watcher_id, title, price, currency, source, now_iso()),
         )
@@ -296,10 +309,7 @@ def get_price_history(watcher_id: int, limit: int = 100) -> list[dict[str, Any]]
     return [dict(r) for r in reversed(rows)]
 
 
-# ---------------------------------------------------------------------------
 # Market sources
-# ---------------------------------------------------------------------------
-
 def add_market_source(watcher_id: int, label: str, url: str) -> int:
     with db_session() as conn:
         cur = conn.execute(
@@ -326,13 +336,11 @@ def delete_market_source(source_id: int) -> None:
 
 def set_market_source_active(source_id: int, active: int) -> None:
     with db_session() as conn:
-        conn.execute("UPDATE market_sources SET active=? WHERE id=?", (int(bool(active)), source_id))
+        conn.execute("UPDATE market_sources SET active=? WHERE id=?",
+                     (int(bool(active)), source_id))
 
 
-# ---------------------------------------------------------------------------
 # Alerts log
-# ---------------------------------------------------------------------------
-
 def add_alert_log(watcher_id: Optional[int], kind: str, message: str,
                   channel: str, success: int) -> int:
     with db_session() as conn:
@@ -366,10 +374,7 @@ def list_alerts(limit: int = 200, watcher_id: Optional[int] = None) -> list[dict
         return [dict(r) for r in rows]
 
 
-# ---------------------------------------------------------------------------
 # Agent Traces
-# ---------------------------------------------------------------------------
-
 def add_agent_trace(watcher_id: Optional[int], phase: str, detail: str) -> int:
     with db_session() as conn:
         cur = conn.execute(
@@ -394,10 +399,7 @@ def list_agent_traces(watcher_id: Optional[int] = None, limit: int = 50) -> list
         return [dict(r) for r in rows]
 
 
-# ---------------------------------------------------------------------------
 # Stats
-# ---------------------------------------------------------------------------
-
 def stats() -> dict[str, int]:
     with db_session() as conn:
         return {

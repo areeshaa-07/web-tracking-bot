@@ -233,7 +233,6 @@ def check_price(watcher_id: int, use_playwright: bool = False,
     cur_c = info.get("currency") or ""
     cur_line = "Price: " + cur_c + " " + f"{info['price']:.2f}"
 
-    # First baseline snapshot
     if last_rec is None:
         db.save_snapshot(watcher_id, monitor.sha256_text(cur_line), cur_line, "price")
     else:
@@ -252,7 +251,6 @@ def check_price(watcher_id: int, use_playwright: bool = False,
             db.save_snapshot(watcher_id, monitor.sha256_text(cur_line), cur_line, "price")
 
     db.add_price_record(watcher_id, info["title"], info["price"], info["currency"], watcher["url"])
-
     status = "price: " + verdict + " (" + cur_c + " " + f"{info['price']:.2f})"
     db.update_watcher_status(watcher_id, status)
 

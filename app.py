@@ -1,4 +1,4 @@
-"""Streamlit dashboard for Web Tracking Bot (Pure Software Intelligent Agent)."""
+"""Streamlit dashboard for Web Tracking Bot (Final Synced)."""
 
 from __future__ import annotations
 
@@ -115,7 +115,7 @@ render_flashes()
 render_in_app_alerts()
 
 st.title("🤖 Web Tracking Bot — Intelligent Agent")
-st.caption("Autonomous Sense → Think → Act loop with synchronized live environment, price fairness & LLM chat.")
+st.caption("Autonomous Sense → Think → Act loop with live demo environment, price fairness & WhatsApp/Email alerts.")
 
 with st.sidebar:
     st.header("Status")
@@ -179,16 +179,30 @@ with tab_live:
     if not any(s["url"] == comp_url for s in db.list_market_sources(wid_product)):
         db.add_market_source(wid_product, "Demo Competitor", comp_url)
 
+    if st.session_state.pop("_stop_auto_sim_requested", False):
+        st.session_state["auto_sim"] = False
+        st.session_state.pop("auto_sim_widget", None)
+
+    def _on_auto_sim_change() -> None:
+        st.session_state["auto_sim"] = bool(st.session_state.get("auto_sim_widget", False))
+
     c1, c2 = st.columns([2, 2])
     live_on = c1.checkbox("🔴 Live Auto-Polling (Sense every 5s)", value=False, key="live_poll")
-    auto_sim = c2.checkbox("🎬 Auto-Play Scenario (stops at end)", value=False, key="auto_sim")
+    auto_sim = c2.checkbox(
+        "🎬 Auto-Play Scenario (stops at end)",
+        value=bool(st.session_state.get("auto_sim", False)),
+        key="auto_sim_widget",
+        on_change=_on_auto_sim_change,
+    )
 
     run_every = "5s" if live_on else None
 
     @st.fragment(run_every=run_every)
     def live_agent_panel():
+        auto_on = bool(st.session_state.get("auto_sim", False))
+
         if live_on:
-            if auto_sim:
+            if auto_on:
                 cur_i = int(demo_lab.get_state().get("scenario_index", 0))
                 if cur_i < demo_lab.scenario_count() - 1:
                     demo_lab.next_scenario()
@@ -197,11 +211,12 @@ with tab_live:
                     st.rerun(scope="app")
                 else:
                     st.session_state["auto_sim"] = False
+                    st.session_state["_stop_auto_sim_requested"] = True
+                    st.rerun(scope="app")
             else:
                 agent_core.run_agent_step(wid_notice)
                 agent_core.run_agent_step(wid_product)
 
-        # ---- Agent Output INSIDE fragment so it updates live ----
         ag = agent_core.AGENT_STATE
         st.markdown("#### ⚡ Agent Output & Execution Status")
         a1, a2, a3 = st.columns(3)
@@ -302,6 +317,8 @@ with tab_live:
     if b4.button("🔄 Reset Demo Environment", use_container_width=True):
         demo_lab.reset_all()
         agent_core.AGENT_STATE.update({"status": "IDLE", "last_action": "None", "last_event": ""})
+        st.session_state["auto_sim"] = False
+        st.session_state.pop("auto_sim_widget", None)
         flash("Environment reset.")
         st.rerun(scope="app")
 
@@ -322,7 +339,12 @@ with tab_watch:
                 st.error("Name and URL required.")
             else:
                 wid = db.add_watcher(name, url, kind, keywords)
-                flash("Watcher #" + str(wid) + " added.")
+                with st.spinner("Running baseline check..."):
+                    res = agent_core.run_agent_step(wid)
+                if res.get("ok"):
+                    flash(f"Watcher #{wid} added -> {res.get('status') or res.get('verdict')}")
+                else:
+                    flash(f"Watcher #{wid} added, but first check failed: {res.get('error')}", "error")
                 st.rerun()
 
     watchers = db.list_watchers()
@@ -343,7 +365,8 @@ with tab_watch:
 
         c1, c2, c3, c4 = st.columns(4)
         if c1.button("🔍 Check now", use_container_width=True):
-            res = agent_core.run_agent_step(sel)
+            with st.spinner("Checking..."):
+                res = agent_core.run_agent_step(sel)
             if res.get("ok"):
                 flash("Checked #" + str(sel) + ": " + str(res.get("status") or res.get("verdict")))
             else:
@@ -361,6 +384,29 @@ with tab_watch:
                 agent_core.run_agent_step(ww["id"])
             flash("Checked all active.")
             st.rerun()
+
+        with st.expander("✏️ Edit selected watcher"):
+            with st.form("edit_watcher_form"):
+                e_name = st.text_input("Name", value=w["name"])
+                e_kind = st.selectbox(
+                    "Kind", ["notice", "product"],
+                    index=0 if w["kind"] == "notice" else 1,
+                )
+                e_url = st.text_input("URL", value=w["url"])
+                e_kw = st.text_input("Keywords (comma separated; optional)", value=w.get("keywords") or "")
+                reset_hist = st.checkbox(
+                    "Reset old snapshots / change logs / price history (URL badla hai to tick karein)",
+                    value=False,
+                )
+                if st.form_submit_button("💾 Save changes"):
+                    if not e_name.strip() or not e_url.strip():
+                        st.error("Name and URL required.")
+                    else:
+                        db.update_watcher(sel, e_name, e_url, e_kind, e_kw, reset_history=reset_hist)
+                        with st.spinner("Re-checking updated watcher..."):
+                            agent_core.run_agent_step(sel)
+                        flash("Watcher #" + str(sel) + " updated & checked.")
+                        st.rerun()
 
 # ===========================================================================
 # 3. CHANGES & DIFFS
@@ -505,10 +551,12 @@ with tab_chat:
 # 6. ALERTS LOG
 # ===========================================================================
 with tab_alerts:
-    c1, c2 = st.columns([3, 1])
-    c1.subheader("🔔 Alerts Log")
-    if c2.button("📤 Send Test Alert", use_container_width=True):
-        results = alerts.send_test_alert()
+    st.subheader("🔔 Alerts Log")
+
+    c1, c2, c3 = st.columns(3)
+    if c1.button("📧 Send Full Overview Email", use_container_width=True):
+        with st.spinner("Building overview email..."):
+            results = alerts.send_overview_email(extra_note="Manual from Alerts Log")
         for r in results:
             if r["ok"]:
                 st.success(f"{r['channel']}: ✅ {r['info']}")
@@ -516,14 +564,38 @@ with tab_alerts:
                 st.error(f"{r['channel']}: ❌ {r['info']}")
         st.rerun()
 
+    if c2.button("🔄 Check All Active + Overview Email", use_container_width=True):
+        with st.spinner("Checking all watchers & sending overview..."):
+            for ww in db.list_watchers(active_only=True):
+                agent_core.run_agent_step(ww["id"])
+            results = alerts.send_overview_email(extra_note="Check-all cycle")
+        for r in results:
+            if r["ok"]:
+                st.success(f"{r['channel']}: ✅ {r['info']}")
+            else:
+                st.error(f"{r['channel']}: ❌ {r['info']}")
+        st.rerun()
+
+    if c3.button("📤 Send Test Alert", use_container_width=True):
+        results = alerts.send_test_alert()
+        for r in results:
+            (st.success if r["ok"] else st.error)(
+                f"{r['channel']}: {'✅' if r['ok'] else '❌'} {r['info']}"
+            )
+        st.rerun()
+
+    with st.expander("👁️ Preview Overview Report (text)"):
+        ov = alerts.build_overview()
+        st.code(alerts.overview_to_text(ov, "Preview only"), language="text")
+
     rows = db.list_alerts(limit=200)
     if not rows:
-        st.info("No alerts logged yet. Click 'Send Test Alert' or trigger a change in Live Agent Lab.")
+        st.info("No alerts logged yet.")
     else:
         adf = pd.DataFrame(rows)
-        adf["watcher_name"] = adf["watcher_name"].fillna("System / Test")
+        adf["watcher_name"] = adf["watcher_name"].fillna("System / Digest")
         adf["success"] = adf["success"].map({1: "✅ Sent", 0: "❌ Failed"})
-        adf["message"] = adf["message"].str.replace("\n", " ", regex=False).str[:140]
+        adf["message"] = adf["message"].str.replace("\n", " ", regex=False).str[:160]
         st.dataframe(
             adf[["id", "created_at", "watcher_name", "kind", "channel", "success", "message"]],
             use_container_width=True, hide_index=True,
@@ -553,24 +625,71 @@ with tab_settings:
         st.rerun()
 
     st.divider()
-    st.subheader("Alerts Setup")
+    st.subheader("Alerts Setup (WhatsApp + Email + In-App)")
+
+    ch_raw = db.get_setting("alert_channels", "in_app,email")
+    if isinstance(ch_raw, list):
+        ch_raw = ",".join(ch_raw)
+    default_channels = [c.strip() for c in str(ch_raw).split(",") if c.strip()]
+    default_channels = [c for c in default_channels if c in ("in_app", "whatsapp", "email")]
+    if not default_channels:
+        default_channels = ["in_app"]
+
     with st.form("alert_settings"):
-        ch_raw = db.get_setting("alert_channels", "in_app")
-        if isinstance(ch_raw, list):
-            ch_raw = ",".join(ch_raw)
         channels = st.multiselect(
-            "Enabled channels (in_app hamesha chalega)",
-            ["in_app", "telegram", "slack", "webhook", "email"],
-            default=[c.strip() for c in str(ch_raw).split(",") if c.strip()],
+            "Enabled alert channels",
+            ["in_app", "whatsapp", "email"],
+            default=default_channels,
         )
-        slack_url = st.text_input("Slack Webhook URL (optional)", value=db.get_setting("slack_webhook_url", ""))
-        tg_token = st.text_input("Telegram Bot Token (optional)", value=db.get_setting("telegram_bot_token", ""))
-        tg_chat = st.text_input("Telegram Chat ID (optional)", value=db.get_setting("telegram_chat_id", ""))
+
+        digest_on_change = st.checkbox(
+            "Send full overview email automatically on every change/verdict",
+            value=bool(db.get_setting("digest_on_change", False)),
+        )
+        overview_llm = st.checkbox(
+            "Include AI Summary at top of overview email (LLM)",
+            value=bool(db.get_setting("overview_llm_summary", True)),
+        )
+
+        st.markdown("**📱 WhatsApp (CallMeBot)**")
+        wa_phone = st.text_input(
+            "Your WhatsApp number (with country code)",
+            value=db.get_setting("whatsapp_phone", ""),
+            placeholder="+923001234567",
+        )
+        wa_apikey = st.text_input(
+            "CallMeBot API Key",
+            value=db.get_setting("whatsapp_apikey", ""),
+            type="password",
+        )
+
+        st.markdown("**📧 Email (SMTP — Gmail App Password works)**")
+        c1, c2 = st.columns(2)
+        smtp_host = c1.text_input("SMTP host", value=db.get_setting("smtp_host", "smtp.gmail.com"))
+        smtp_port = c2.text_input("SMTP port", value=str(db.get_setting("smtp_port", "587")))
+        c3, c4 = st.columns(2)
+        smtp_user = c3.text_input("SMTP user (from email)", value=db.get_setting("smtp_user", ""))
+        smtp_password = c4.text_input(
+            "SMTP password (App Password)",
+            value=db.get_setting("smtp_password", ""),
+            type="password",
+        )
+        alert_email_to = st.text_input(
+            "Send alerts to (email)",
+            value=db.get_setting("alert_email_to", ""),
+        )
+
         if st.form_submit_button("💾 Save Alert Settings"):
             db.set_setting("alert_channels", ",".join(channels) or "in_app")
-            db.set_setting("slack_webhook_url", slack_url.strip())
-            db.set_setting("telegram_bot_token", tg_token.strip())
-            db.set_setting("telegram_chat_id", tg_chat.strip())
+            db.set_setting("digest_on_change", bool(digest_on_change))
+            db.set_setting("overview_llm_summary", bool(overview_llm))
+            db.set_setting("whatsapp_phone", wa_phone.strip())
+            db.set_setting("whatsapp_apikey", wa_apikey.strip())
+            db.set_setting("smtp_host", smtp_host.strip())
+            db.set_setting("smtp_port", smtp_port.strip() or "587")
+            db.set_setting("smtp_user", smtp_user.strip())
+            db.set_setting("smtp_password", smtp_password.strip())
+            db.set_setting("alert_email_to", alert_email_to.strip())
             flash("Alert settings saved.")
             st.rerun()
 
