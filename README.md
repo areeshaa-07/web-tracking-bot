@@ -94,7 +94,7 @@ pip install -r requirements.txt
 streamlit run app.py
 ```
 
-# Open the app at http://localhost:8501.
+Open the app at http://localhost:8501.
 
 
 ⚙️ First-Time Configuration
