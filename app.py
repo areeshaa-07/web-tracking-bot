@@ -1,4 +1,4 @@
-"""Streamlit dashboard for Web Tracking Bot (Final Synced)."""
+"""Streamlit dashboard for Web Tracking Bot (Final — Email + In-App Alerts)."""
 
 from __future__ import annotations
 
@@ -115,7 +115,7 @@ render_flashes()
 render_in_app_alerts()
 
 st.title("🤖 Web Tracking Bot — Intelligent Agent")
-st.caption("Autonomous Sense → Think → Act loop with live demo environment, price fairness & WhatsApp/Email alerts.")
+st.caption("Autonomous Sense → Think → Act loop with live demo environment, price fairness & Email alerts.")
 
 with st.sidebar:
     st.header("Status")
@@ -625,20 +625,20 @@ with tab_settings:
         st.rerun()
 
     st.divider()
-    st.subheader("Alerts Setup (WhatsApp + Email + In-App)")
+    st.subheader("Alerts Setup (Email + In-App)")
 
     ch_raw = db.get_setting("alert_channels", "in_app,email")
     if isinstance(ch_raw, list):
         ch_raw = ",".join(ch_raw)
     default_channels = [c.strip() for c in str(ch_raw).split(",") if c.strip()]
-    default_channels = [c for c in default_channels if c in ("in_app", "whatsapp", "email")]
+    default_channels = [c for c in default_channels if c in ("in_app", "email")]
     if not default_channels:
-        default_channels = ["in_app"]
+        default_channels = ["in_app", "email"]
 
     with st.form("alert_settings"):
         channels = st.multiselect(
             "Enabled alert channels",
-            ["in_app", "whatsapp", "email"],
+            ["in_app", "email"],
             default=default_channels,
         )
 
@@ -649,18 +649,6 @@ with tab_settings:
         overview_llm = st.checkbox(
             "Include AI Summary at top of overview email (LLM)",
             value=bool(db.get_setting("overview_llm_summary", True)),
-        )
-
-        st.markdown("**📱 WhatsApp (CallMeBot)**")
-        wa_phone = st.text_input(
-            "Your WhatsApp number (with country code)",
-            value=db.get_setting("whatsapp_phone", ""),
-            placeholder="+923001234567",
-        )
-        wa_apikey = st.text_input(
-            "CallMeBot API Key",
-            value=db.get_setting("whatsapp_apikey", ""),
-            type="password",
         )
 
         st.markdown("**📧 Email (SMTP — Gmail App Password works)**")
@@ -680,11 +668,9 @@ with tab_settings:
         )
 
         if st.form_submit_button("💾 Save Alert Settings"):
-            db.set_setting("alert_channels", ",".join(channels) or "in_app")
+            db.set_setting("alert_channels", ",".join(channels) or "in_app,email")
             db.set_setting("digest_on_change", bool(digest_on_change))
             db.set_setting("overview_llm_summary", bool(overview_llm))
-            db.set_setting("whatsapp_phone", wa_phone.strip())
-            db.set_setting("whatsapp_apikey", wa_apikey.strip())
             db.set_setting("smtp_host", smtp_host.strip())
             db.set_setting("smtp_port", smtp_port.strip() or "587")
             db.set_setting("smtp_user", smtp_user.strip())

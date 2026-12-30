@@ -1,4 +1,4 @@
-"""Alert dispatcher: in_app + WhatsApp + Email + Full Overview Digest (with LLM summary)."""
+"""Alert dispatcher: in_app + Email (SMTP) + Full Overview Digest (with LLM summary)."""
 
 from __future__ import annotations
 
@@ -7,8 +7,6 @@ import os
 import smtplib
 from datetime import datetime, timezone
 from email.message import EmailMessage
-
-import requests
 
 import db
 import llm_summary
@@ -22,7 +20,7 @@ def _cfg(key: str, default: str = "") -> str:
 
 
 def _channels() -> list[str]:
-    raw = _cfg("alert_channels", "in_app")
+    raw = _cfg("alert_channels", "in_app,email")
     return [c.strip().lower() for c in str(raw).split(",") if c.strip()]
 
 
@@ -33,27 +31,6 @@ def send_in_app(message: str) -> tuple[bool, str]:
     except Exception:
         pass
     return True, "shown in dashboard"
-
-
-def send_whatsapp(text: str) -> tuple[bool, str]:
-    phone = _cfg("whatsapp_phone").strip()
-    apikey = _cfg("whatsapp_apikey").strip()
-    if not phone or not apikey:
-        return False, "missing whatsapp_phone / whatsapp_apikey"
-    try:
-        r = requests.get(
-            "https://api.callmebot.com/whatsapp.php",
-            params={"phone": phone, "text": text, "apikey": apikey},
-            timeout=15,
-        )
-        if r.status_code != 200:
-            return False, "HTTP " + str(r.status_code)
-        low = (r.text or "").strip().lower()
-        if low.startswith("error") or "invalid apikey" in low or "not allowed" in low:
-            return False, (r.text or "")[:150]
-        return True, "sent to WhatsApp"
-    except Exception as e:
-        return False, str(e)
 
 
 def send_email(subject: str, body: str, html_body: str | None = None) -> tuple[bool, str]:
@@ -285,8 +262,6 @@ def dispatch(watcher_id: int | None, kind: str, message: str,
         ch = ch.lower().strip()
         if ch == "in_app":
             ok, info = send_in_app(message)
-        elif ch == "whatsapp":
-            ok, info = send_whatsapp(f"[{kind}] {message}")
         elif ch == "email":
             ok, info = send_email(f"[WebTrackingBot] {kind}", message)
         else:
